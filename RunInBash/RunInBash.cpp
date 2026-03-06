@@ -30,7 +30,7 @@ const TCHAR *GetArgumentString(const T argv)
 void PrintHelp()
 {
 	_tprintf_s(_T("RunInBash by NeoSmart Technologies - Copyright 2017-2018\n"));
-	_tprintf_s(_T("Easily run command(s) under bash, capturing the exit code.\n"));
+	_tprintf_s(_T("Easily run command(s) under WSL, capturing the exit code.\n"));
 	_tprintf_s(_T("Usage: Alias $ to RunInBash.exe and prefix WSL commands with $ to execute. For example:\n"));
 	_tprintf_s(_T("$ uname -a\n"));
 }
@@ -68,14 +68,14 @@ int _tmain(int argc, TCHAR *argv[])
 	PVOID oldValue;
 	Wow64DisableWow64FsRedirection(&oldValue);
 
-	//Search for bash.exe
-	TCHAR bash[MAX_PATH] = { 0 };
-	ExpandEnvironmentStrings(_T("%windir%\\system32\\bash.exe"), bash, _countof(bash));
-	bool found = GetFileAttributes(bash) != INVALID_FILE_ATTRIBUTES;
+	//Search for wsl.exe
+	TCHAR wsl[MAX_PATH] = { 0 };
+	ExpandEnvironmentStrings(_T("%windir%\\system32\\wsl.exe"), wsl, _countof(wsl));
+	bool found = GetFileAttributes(wsl) != INVALID_FILE_ATTRIBUTES;
 
 	if (!found)
 	{
-		_ftprintf(stderr, _T("Unable to find bash.exe!\n"));
+		_ftprintf(stderr, _T("Unable to find wsl.exe!\n"));
 		return -1;
 	}
 
@@ -130,12 +130,12 @@ int _tmain(int argc, TCHAR *argv[])
 
 	if (debugLevel >= 1)
 	{
-		_ftprintf(stderr, _T("> %s\n"), lpArg);
+		_ftprintf(stderr, _T("> wsl.exe %s\n"), lpArg);
 	}
 
 	auto startInfo = STARTUPINFO { 0 };
 	auto pInfo = PROCESS_INFORMATION { 0 };
-	bool success = CreateProcess(bash, lpArg, nullptr, nullptr, true, 0, nullptr, currentDir, &startInfo, &pInfo);
+	bool success = CreateProcess(wsl, lpArg, nullptr, nullptr, true, 0, nullptr, currentDir, &startInfo, &pInfo);
 
 	if (!success)
 	{
@@ -144,10 +144,10 @@ int _tmain(int argc, TCHAR *argv[])
 	}
 
 	WaitForSingleObject(pInfo.hProcess, INFINITE);
-	DWORD bashExitCode = -1;
-	while (GetExitCodeProcess(pInfo.hProcess, &bashExitCode) == TRUE)
+	DWORD wslExitCode = -1;
+	while (GetExitCodeProcess(pInfo.hProcess, &wslExitCode) == TRUE)
 	{
-		if (bashExitCode == STILL_ACTIVE)
+		if (wslExitCode == STILL_ACTIVE)
 		{
 			//somehow process hasn't terminated according to the kernel
 			continue;
@@ -157,5 +157,5 @@ int _tmain(int argc, TCHAR *argv[])
 
 	CloseHandle(pInfo.hProcess);
 
-	return bashExitCode;
+	return wslExitCode;
 }
