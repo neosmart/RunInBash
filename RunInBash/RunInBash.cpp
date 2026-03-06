@@ -29,8 +29,8 @@ const TCHAR *GetArgumentString(const T argv)
 
 void PrintHelp()
 {
-	_tprintf_s(_T("RunInBash by NeoSmart Technologies - Copyright 2017-2018\n"));
-	_tprintf_s(_T("Easily run command(s) under bash, capturing the exit code.\n"));
+	_tprintf_s(_T("RunInBash by NeoSmart Technologies - Copyright 2017-2025\n"));
+	_tprintf_s(_T("Easily run command(s) under WSL, capturing the exit code.\n"));
 	_tprintf_s(_T("Usage: Alias $ to RunInBash.exe and prefix WSL commands with $ to execute. For example:\n"));
 	_tprintf_s(_T("$ uname -a\n"));
 }
@@ -38,7 +38,7 @@ void PrintHelp()
 TCHAR *Escape(const TCHAR *string)
 {
 	assert(string != nullptr);
-	int newLength = 1; //terminating null
+	size_t newLength = 1; //terminating null
 	for (size_t i = 0; string[i] != _T('\0'); ++i)
 	{
 		++newLength;
@@ -50,11 +50,20 @@ TCHAR *Escape(const TCHAR *string)
 	}
 
 	TCHAR *escaped = (TCHAR *) calloc(newLength, sizeof(TCHAR));
+	if (escaped == nullptr)
+	{
+		return nullptr;
+	}
+	
+	_Analysis_assume_(newLength > 0);
+	
 	for (size_t i = 0, j = 0; string[i] != _T('\0'); ++i, ++j)
 	{
+		_Analysis_assume_(j < newLength);
 		if (string[i] == _T('"') || string[i] == _T('\\'))
 		{
 			escaped[j++] = _T('\\');
+			_Analysis_assume_(j < newLength);
 		}
 		escaped[j] = string[i];
 	}
@@ -68,14 +77,14 @@ int _tmain(int argc, TCHAR *argv[])
 	PVOID oldValue;
 	Wow64DisableWow64FsRedirection(&oldValue);
 
-	//Search for bash.exe
-	TCHAR bash[MAX_PATH] = { 0 };
-	ExpandEnvironmentStrings(_T("%windir%\\system32\\bash.exe"), bash, _countof(bash));
-	bool found = GetFileAttributes(bash) != INVALID_FILE_ATTRIBUTES;
+	//Search for wsl.exe
+	TCHAR wsl[MAX_PATH] = { 0 };
+	ExpandEnvironmentStrings(_T("%windir%\\system32\\wsl.exe"), wsl, _countof(wsl));
+	bool found = GetFileAttributes(wsl) != INVALID_FILE_ATTRIBUTES;
 
 	if (!found)
 	{
-		_ftprintf(stderr, _T("Unable to find bash.exe!\n"));
+		_ftprintf(stderr, _T("Unable to find wsl.exe!\n"));
 		return -1;
 	}
 
@@ -94,20 +103,20 @@ int _tmain(int argc, TCHAR *argv[])
 	}
 
 	//handle possible arguments
-	if (is_any_of(argv[1], _T("--help"), _T("-h"), _T("/h"), _T("/help"), _T("/?")))
+	if (argc >= 2 && is_any_of(argv[1], _T("--help"), _T("-h"), _T("/h"), _T("/help"), _T("/?")))
 	{
 		PrintHelp();
 		ExitProcess(0);
 	}
-	if (is_any_of(argv[1], _T("--verbose"), _T("-v"), _T("/verbose"), _T("/v")))
+	if (argc >= 2 && is_any_of(argv[1], _T("--verbose"), _T("-v"), _T("/verbose"), _T("/v")))
 	{
 		debugLevel = 1;
-		argument = TrimStart(argument + 2);
+		argument = TrimStart(argument + _tcsclen(argv[1]) + 1);
 	}
-	if (is_any_of(argv[1], _T("--debug"), _T("-d"), _T("/debug"), _T("/d")))
+	if (argc >= 2 && is_any_of(argv[1], _T("--debug"), _T("-d"), _T("/debug"), _T("/d")))
 	{
 		debugLevel = 2;
-		argument = TrimStart(argument + 2);
+		argument = TrimStart(argument + _tcsclen(argv[1]) + 1);
 	}
 
 	//Escape it to be placed within double quotes.
@@ -115,13 +124,23 @@ int _tmain(int argc, TCHAR *argv[])
 	TCHAR *lpArg;
 	{
 		auto escaped = Escape(argument);
-		int temp = sizeof(escaped);
+		if (escaped == nullptr)
+		{
+			_ftprintf(stderr, _T("Failed to allocate memory for escaping command.\n"));
+			return -1;
+		}
+		
 		TCHAR *format = _T("bash -c \"%s\"");
 		size_t length = _tcsclen(format) + _tcslen(escaped) + 1;
 
-		lpArg = (TCHAR *)alloca(sizeof(TCHAR) * length);
-		ZeroMemory(lpArg, sizeof(TCHAR) * length);
-		_stprintf(lpArg, format, escaped);
+		lpArg = (TCHAR *)calloc(length, sizeof(TCHAR));
+		if (lpArg == nullptr)
+		{
+			_ftprintf(stderr, _T("Failed to allocate memory for command line.\n"));
+			free(escaped);
+			return -1;
+		}
+		_stprintf_s(lpArg, length, format, escaped);
 		free(escaped);
 	}
 
@@ -130,24 +149,27 @@ int _tmain(int argc, TCHAR *argv[])
 
 	if (debugLevel >= 1)
 	{
-		_ftprintf(stderr, _T("> %s\n"), lpArg);
+		_ftprintf(stderr, _T("> wsl.exe %s\n"), lpArg);
 	}
 
 	auto startInfo = STARTUPINFO { 0 };
 	auto pInfo = PROCESS_INFORMATION { 0 };
-	bool success = CreateProcess(bash, lpArg, nullptr, nullptr, true, 0, nullptr, currentDir, &startInfo, &pInfo);
+	bool success = CreateProcess(wsl, lpArg, nullptr, nullptr, true, 0, nullptr, currentDir, &startInfo, &pInfo);
 
 	if (!success)
 	{
 		_ftprintf(stderr, _T("Failed to create process. Last error: 0x%x\n"), GetLastError());
+		free(lpArg);
 		return GetLastError();
 	}
 
+	CloseHandle(pInfo.hThread);  // Close immediately since we don't need it
+
 	WaitForSingleObject(pInfo.hProcess, INFINITE);
-	DWORD bashExitCode = -1;
-	while (GetExitCodeProcess(pInfo.hProcess, &bashExitCode) == TRUE)
+	DWORD wslExitCode = -1;
+	while (GetExitCodeProcess(pInfo.hProcess, &wslExitCode) == TRUE)
 	{
-		if (bashExitCode == STILL_ACTIVE)
+		if (wslExitCode == STILL_ACTIVE)
 		{
 			//somehow process hasn't terminated according to the kernel
 			continue;
@@ -156,6 +178,7 @@ int _tmain(int argc, TCHAR *argv[])
 	}
 
 	CloseHandle(pInfo.hProcess);
+	free(lpArg);
 
-	return bashExitCode;
+	return wslExitCode;
 }
