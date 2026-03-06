@@ -38,7 +38,7 @@ void PrintHelp()
 TCHAR *Escape(const TCHAR *string)
 {
 	assert(string != nullptr);
-	int newLength = 1; //terminating null
+	size_t newLength = 1; //terminating null
 	for (size_t i = 0; string[i] != _T('\0'); ++i)
 	{
 		++newLength;
@@ -50,11 +50,20 @@ TCHAR *Escape(const TCHAR *string)
 	}
 
 	TCHAR *escaped = (TCHAR *) calloc(newLength, sizeof(TCHAR));
+	if (escaped == nullptr)
+	{
+		return nullptr;
+	}
+	
+	_Analysis_assume_(newLength > 0);
+	
 	for (size_t i = 0, j = 0; string[i] != _T('\0'); ++i, ++j)
 	{
+		_Analysis_assume_(j < newLength);
 		if (string[i] == _T('"') || string[i] == _T('\\'))
 		{
 			escaped[j++] = _T('\\');
+			_Analysis_assume_(j < newLength);
 		}
 		escaped[j] = string[i];
 	}
@@ -115,11 +124,22 @@ int _tmain(int argc, TCHAR *argv[])
 	TCHAR *lpArg;
 	{
 		auto escaped = Escape(argument);
+		if (escaped == nullptr)
+		{
+			_ftprintf(stderr, _T("Failed to allocate memory for escaping command.\n"));
+			return -1;
+		}
+		
 		TCHAR *format = _T("bash -c \"%s\"");
 		size_t length = _tcsclen(format) + _tcslen(escaped) + 1;
 
-		lpArg = (TCHAR *)alloca(sizeof(TCHAR) * length);
-		ZeroMemory(lpArg, sizeof(TCHAR) * length);
+		lpArg = (TCHAR *)calloc(length, sizeof(TCHAR));
+		if (lpArg == nullptr)
+		{
+			_ftprintf(stderr, _T("Failed to allocate memory for command line.\n"));
+			free(escaped);
+			return -1;
+		}
 		_stprintf_s(lpArg, length, format, escaped);
 		free(escaped);
 	}
@@ -139,8 +159,11 @@ int _tmain(int argc, TCHAR *argv[])
 	if (!success)
 	{
 		_ftprintf(stderr, _T("Failed to create process. Last error: 0x%x\n"), GetLastError());
+		free(lpArg);
 		return GetLastError();
 	}
+
+	CloseHandle(pInfo.hThread);  // Close immediately since we don't need it
 
 	WaitForSingleObject(pInfo.hProcess, INFINITE);
 	DWORD wslExitCode = -1;
@@ -155,6 +178,7 @@ int _tmain(int argc, TCHAR *argv[])
 	}
 
 	CloseHandle(pInfo.hProcess);
+	free(lpArg);
 
 	return wslExitCode;
 }
