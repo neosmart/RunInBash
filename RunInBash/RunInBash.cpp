@@ -29,7 +29,7 @@ const TCHAR *GetArgumentString(const T argv)
 
 void PrintHelp()
 {
-	_tprintf_s(_T("RunInBash by NeoSmart Technologies - Copyright 2017-2018\n"));
+	_tprintf_s(_T("RunInBash by NeoSmart Technologies - Copyright 2017-2025\n"));
 	_tprintf_s(_T("Easily run command(s) under WSL, capturing the exit code.\n"));
 	_tprintf_s(_T("Usage: Alias $ to RunInBash.exe and prefix WSL commands with $ to execute. For example:\n"));
 	_tprintf_s(_T("$ uname -a\n"));
@@ -94,20 +94,20 @@ int _tmain(int argc, TCHAR *argv[])
 	}
 
 	//handle possible arguments
-	if (is_any_of(argv[1], _T("--help"), _T("-h"), _T("/h"), _T("/help"), _T("/?")))
+	if (argc >= 2 && is_any_of(argv[1], _T("--help"), _T("-h"), _T("/h"), _T("/help"), _T("/?")))
 	{
 		PrintHelp();
 		ExitProcess(0);
 	}
-	if (is_any_of(argv[1], _T("--verbose"), _T("-v"), _T("/verbose"), _T("/v")))
+	if (argc >= 2 && is_any_of(argv[1], _T("--verbose"), _T("-v"), _T("/verbose"), _T("/v")))
 	{
 		debugLevel = 1;
-		argument = TrimStart(argument + 2);
+		argument = TrimStart(argument + _tcsclen(argv[1]) + 1);
 	}
-	if (is_any_of(argv[1], _T("--debug"), _T("-d"), _T("/debug"), _T("/d")))
+	if (argc >= 2 && is_any_of(argv[1], _T("--debug"), _T("-d"), _T("/debug"), _T("/d")))
 	{
 		debugLevel = 2;
-		argument = TrimStart(argument + 2);
+		argument = TrimStart(argument + _tcsclen(argv[1]) + 1);
 	}
 
 	//Escape it to be placed within double quotes.
@@ -115,13 +115,12 @@ int _tmain(int argc, TCHAR *argv[])
 	TCHAR *lpArg;
 	{
 		auto escaped = Escape(argument);
-		int temp = sizeof(escaped);
 		TCHAR *format = _T("bash -c \"%s\"");
 		size_t length = _tcsclen(format) + _tcslen(escaped) + 1;
 
 		lpArg = (TCHAR *)alloca(sizeof(TCHAR) * length);
 		ZeroMemory(lpArg, sizeof(TCHAR) * length);
-		_stprintf(lpArg, format, escaped);
+		_stprintf_s(lpArg, length, format, escaped);
 		free(escaped);
 	}
 
